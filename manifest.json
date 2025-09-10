@@ -1,0 +1,63 @@
+{
+  "name": "Rwanda Meal Planner",
+  "short_name": "MealPlanner",
+  "description": "Personalized weekly meal planner for students in Rwanda with real-time pricing and nutrition optimization",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#60A5FA",
+  "orientation": "portrait-primary",
+  "scope": "/",
+  "lang": "en",
+  "categories": ["food", "health", "lifestyle", "utilities"],
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' fill='%2360A5FA' rx='20'/><text y='.9em' font-size='60' text-anchor='middle' x='50' fill='white'>🍽️</text></svg>",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' fill='%2360A5FA' rx='20'/><text y='.9em' font-size='60' text-anchor='middle' x='50' fill='white'>🍽️</text></svg>",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 375 812'><rect width='375' height='812' fill='%23f8fafc'/><rect x='20' y='100' width='335' height='200' fill='%2360A5FA' rx='10'/><text x='187.5' y='200' text-anchor='middle' fill='white' font-size='24' font-family='Arial'>Rwanda Meal Planner</text><rect x='20' y='320' width='335' height='120' fill='white' rx='10' stroke='%23e5e7eb'/><text x='30' y='350' fill='%23374151' font-size='16'>Weekly Budget: 20,000 RWF</text><rect x='20' y='460' width='160' height='100' fill='white' rx='10' stroke='%23e5e7eb'/><text x='30' y='490' fill='%23374151' font-size='14'>Monday</text><rect x='200' y='460' width='160' height='100' fill='white' rx='10' stroke='%23e5e7eb'/><text x='210' y='490' fill='%23374151' font-size='14'>Tuesday</text></svg>",
+      "sizes": "375x812",
+      "type": "image/svg+xml",
+      "form_factor": "narrow"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Generate New Plan",
+      "short_name": "Generate",
+      "description": "Generate a new weekly meal plan",
+      "url": "/?action=generate",
+      "icons": [
+        {
+          "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2360A5FA'><path d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z'/></svg>",
+          "sizes": "96x96"
+        }
+      ]
+    },
+    {
+      "name": "Shopping List",
+      "short_name": "Shopping",
+      "description": "View your shopping list",
+      "url": "/?action=shopping",
+      "icons": [
+        {
+          "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2360A5FA'><path d='M7 4V2C7 1.45 7.45 1 8 1H16C16.55 1 17 1.45 17 2V4H20C20.55 4 21 4.45 21 5S20.55 6 20 6H19V19C19 20.1 18.1 21 17 21H7C5.9 21 5 20.1 5 19V6H4C3.45 6 3 5.55 3 5S3.45 4 4 4H7ZM9 3V4H15V3H9ZM7 6V19H17V6H7Z'/></svg>",
+          "sizes": "96x96"
+        }
+      ]
+    }
+  ],
+  "related_applications": [],
+  "prefer_related_applications": false
+}
