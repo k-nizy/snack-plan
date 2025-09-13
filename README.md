@@ -1,11 +1,45 @@
-# Rwanda Meal Planner - Backend API
+# 🍽️ Rwanda Meal Planner v2.0
 
-A comprehensive backend API for the Rwanda Meal Planner PWA, providing meal plan generation, price data, and email notifications.
+**Your Personal Nutrition Coach for Healthy Weight Gain**
+
+A modern, intelligent meal planning application designed specifically for Rwandan students who want to gain weight healthily and boost their energy for studies.
+
+## ✨ Features
+
+### 🎯 **Goal-Oriented Planning**
+- **Weight Gain**: Healthy weight gain for students
+- **Muscle Building**: Build lean muscle mass
+- **Energy Boost**: Increase energy for studies
+
+### 🧠 **Smart Personalization**
+- Personalized calorie calculations based on BMR and activity level
+- Macro tracking (Protein, Carbs, Fats) with specific targets
+- Body type and goal-specific meal recommendations
+- Activity level consideration (sedentary to very active)
+
+### 🍎 **Enhanced Food Database**
+- **High-Calorie Healthy Foods**: Peanut butter, avocados, nuts, seeds
+- **Protein-Rich Options**: Eggs, fish, chicken, dairy, legumes
+- **Energy-Dense Snacks**: Trail mix, dried fruits, smoothies
+- **Traditional Rwandan Foods**: Isombe, umutsima, akabenz
+- **International Healthy Options**: Quinoa, oats, Greek yogurt
+
+### 📊 **Advanced Analytics**
+- Daily and weekly nutrition summaries
+- Macro tracking with visual progress bars
+- Cost analysis and budget optimization
+- Shopping list generation with local pricing
+
+### 📧 **Smart Email System**
+- Beautiful HTML email templates
+- Personalized meal plan delivery
+- Nutrition summaries and shopping lists
+- Mobile-friendly email design
 
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Node.js 16+ 
+- Node.js 16+
 - npm or yarn
 
 ### Installation
@@ -15,10 +49,11 @@ A comprehensive backend API for the Rwanda Meal Planner PWA, providing meal plan
    npm install
    ```
 
-2. **Set up environment variables:**
+2. **Environment setup:**
    ```bash
-   cp env.example .env
-   # Edit .env with your configuration
+   # The .env file is already configured with your Gmail credentials
+   # GMAIL_USER=nizykevin98@gmail.com
+   # GMAIL_APP_PASSWORD=nxkp owsl jyot gpjs
    ```
 
 3. **Start the server:**
@@ -30,19 +65,30 @@ A comprehensive backend API for the Rwanda Meal Planner PWA, providing meal plan
    npm start
    ```
 
+4. **Open the application:**
+   ```
+   http://localhost:3000
+   ```
+
 ## 📡 API Endpoints
 
 ### Health Check
 ```
 GET /api/health
 ```
-Returns server status and cache information.
+Returns server status and version information.
 
-### Price Data
+### Goal Types
 ```
-GET /api/prices
+GET /api/goals
 ```
-Returns current price data from Kimironko Market or fallback sources.
+Returns available goal types and their configurations.
+
+### Food Database
+```
+GET /api/foods
+```
+Returns the complete food database with nutrition information.
 
 ### Generate Meal Plan
 ```
@@ -50,12 +96,20 @@ POST /api/generate-plan
 Content-Type: application/json
 
 {
-  "budget": 20000,
-  "preferences": {}
+  "userProfile": {
+    "weight": 70,
+    "height": 175,
+    "age": 22,
+    "gender": "male",
+    "activityLevel": "moderate",
+    "goalType": "weight_gain",
+    "budget": 20000,
+    "preferences": {}
+  }
 }
 ```
 
-### Send Email Notification
+### Send Email
 ```
 POST /api/send-plan
 Content-Type: application/json
@@ -66,126 +120,137 @@ Content-Type: application/json
 }
 ```
 
-## 🏗️ Architecture
+## 🎨 Design Features
 
-### Data Sources
-- **Primary**: Kimironko Market scraping
-- **Fallback**: WFP HDX API
-- **Backup**: Static fallback data
+### **Modern UI/UX**
+- Beautiful gradient backgrounds and animations
+- Responsive design for all devices
+- Smooth transitions and hover effects
+- Glass morphism effects
+- Floating animations
 
-### Features
-- ✅ Price scraping with fallback
-- ✅ Meal plan generation algorithm
-- ✅ Nutrition data integration
-- ✅ Email notifications (SendGrid)
-- ✅ Rate limiting and security
-- ✅ Caching and performance optimization
-- ✅ Error handling and logging
+### **Interactive Elements**
+- Goal selection cards with hover effects
+- Animated progress bars
+- Loading spinners and success modals
+- Card hover animations
+- Smooth scrolling navigation
 
-### Algorithm
-The meal plan generation algorithm:
-1. Fetches latest prices from cache
-2. Selects recipes from predefined database
-3. Optimizes for budget constraints (20,000 RWF/week)
-4. Prioritizes ingredient sharing to minimize waste
-5. Calculates nutrition and shopping list
-6. Falls back to cheaper recipes if budget exceeded
+### **Color Scheme**
+- Primary: Blue gradient (#667eea to #764ba2)
+- Secondary: Light blue (#0ea5e9)
+- Accent: Green for success states
+- Neutral: Gray scale for text and backgrounds
 
-## 🔧 Configuration
+## 🧮 Algorithm Features
 
-### Environment Variables
-- `PORT`: Server port (default: 3000)
-- `SENDGRID_API_KEY`: SendGrid API key for emails
-- `FRONTEND_URL`: Frontend URL for CORS
-- `NODE_ENV`: Environment (development/production)
+### **Calorie Calculation**
+- Uses Mifflin-St Jeor Equation for BMR
+- Activity level multipliers
+- Goal-specific calorie adjustments
+- Gender and age considerations
 
-### Price Updates
-Prices are automatically updated every 6 hours via cron job.
+### **Macro Distribution**
+- Protein: 1.6-2.2g per kg body weight
+- Carbs: 4-5g per kg body weight
+- Fats: 1-1.2g per kg body weight
+- Goal-specific adjustments
 
-## 📊 Data Models
+### **Meal Planning**
+- 25% Breakfast calories
+- 35% Lunch calories
+- 30% Dinner calories
+- 10% Snack calories
+- Variety and balance optimization
 
-### Price Object
-```json
-{
-  "id": "rice_1kg",
-  "name": "Rice (1kg)",
-  "category": "grains",
-  "unit": "kg",
-  "priceRwf": 1200,
-  "lastUpdated": "2025-01-15T10:30:00Z"
-}
-```
+## 🛒 Shopping Features
 
-### Meal Plan Response
-```json
-{
-  "success": true,
-  "planId": "plan_1234567890",
-  "weeklyCost": 18500,
-  "nutritionSummary": {
-    "dailyAverage": {
-      "calories": 2200,
-      "protein": 65.5,
-      "fiber": 28.3,
-      "vitaminC": 45.2,
-      "iron": 12.8,
-      "sugar": 35.1
-    }
-  },
-  "shoppingList": [...],
-  "weeklyPlan": {
-    "monday": {
-      "meals": {
-        "breakfast": {...},
-        "lunch": {...},
-        "dinner": {...},
-        "healthyDrink": "Water with Lemon"
-      }
-    }
-  }
-}
-```
+### **Smart Shopping Lists**
+- Organized by food categories
+- Real-time cost calculations
+- Quantity optimization
+- Local market pricing
 
-## 🛡️ Security & Performance
+### **Budget Optimization**
+- Cost-effective food selection
+- Bulk buying recommendations
+- Seasonal price considerations
+- Student-friendly pricing
 
-- **Rate Limiting**: 100 requests per 15 minutes per IP
-- **CORS**: Configurable origin restrictions
-- **Helmet**: Security headers
-- **Compression**: Gzip compression
-- **Error Handling**: Comprehensive error catching
-- **Logging**: Morgan HTTP logging
+## 📱 Mobile Responsive
 
-## 🔄 Development
+- Optimized for mobile devices
+- Touch-friendly interface
+- Swipe gestures support
+- Mobile-first design approach
 
-### Adding New Recipes
-Edit the `recipes` object in `server.js` to add new meal options.
+## 🔧 Technical Stack
 
-### Adding New Ingredients
-Update `fallbackPrices` and `fallbackNutrition` objects.
+### **Frontend**
+- HTML5 with semantic markup
+- Tailwind CSS for styling
+- Vanilla JavaScript (ES6+)
+- CSS3 animations and transitions
+- Responsive design principles
 
-### Testing
-```bash
-# Test health endpoint
-curl http://localhost:3000/api/health
+### **Backend**
+- Node.js with Express.js
+- Nodemailer for email functionality
+- CORS for cross-origin requests
+- Compression for performance
+- Morgan for logging
 
-# Test meal plan generation
-curl -X POST http://localhost:3000/api/generate-plan \
-  -H "Content-Type: application/json" \
-  -d '{"budget": 20000}'
-```
+### **Features**
+- RESTful API design
+- Error handling and validation
+- Environment variable configuration
+- Modular code structure
+- Performance optimization
 
-## 📝 License
+## 🎯 Target Audience
 
-MIT License - see LICENSE file for details.
+- **Rwandan Students**: University and high school students
+- **Weight Gain Goals**: Healthy weight gain for underweight students
+- **Budget-Conscious**: Students with limited budgets
+- **Health-Focused**: Students wanting to improve their nutrition
+- **Study-Focused**: Students needing energy for studies
+
+## 📈 Future Enhancements
+
+- [ ] User authentication and profiles
+- [ ] Progress tracking and analytics
+- [ ] Social features and sharing
+- [ ] Mobile app development
+- [ ] Integration with fitness trackers
+- [ ] AI-powered meal recommendations
+- [ ] Local market price integration
+- [ ] Nutritionist consultation booking
 
 ## 🤝 Contributing
 
 1. Fork the repository
 2. Create a feature branch
 3. Make your changes
-4. Add tests if applicable
+4. Test thoroughly
 5. Submit a pull request
 
-## 📞 Support
+## 📄 License
 
-For issues and questions, please open an issue on GitHub.
+This project is licensed under the MIT License - see the LICENSE file for details.
+
+## 👨‍💻 Author
+
+**Kevin Nizigiyimana**
+- Email: nizykevin98@gmail.com
+- Focus: Student nutrition and health
+
+## 🙏 Acknowledgments
+
+- Rwandan nutrition guidelines
+- Local food pricing data
+- Student health research
+- Modern web design principles
+
+---
+
+**Made with ❤️ for Rwandan students who want to gain weight healthily!**

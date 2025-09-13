@@ -284,7 +284,7 @@
             document.getElementById('shoppingListToggle').addEventListener('click', toggleShoppingList);
         }
 
-        // Meal Plan Generation (Standalone - uses mock data)
+        // Meal Plan Generation
         async function generateMealPlan() {
             const generateBtn = document.getElementById('generatePlanBtn');
             const generateText = document.getElementById('generateText');
@@ -296,20 +296,45 @@
             loadingSpinner.classList.remove('hidden');
 
             try {
-                // Simulate API call delay
-                await new Promise(resolve => setTimeout(resolve, 1500));
+                // Call the backend API
+                const response = await fetch('http://localhost:3000/api/generate-plan', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        budget: 20000,
+                        preferences: {}
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const data = await response.json();
                 
-                // Use mock data
+                if (data.success) {
+                    currentMealPlan = data;
+                    renderMealPlan();
+                    updateBudgetSummary();
+                    renderShoppingList();
+                } else {
+                    throw new Error(data.error || 'Failed to generate meal plan');
+                }
+                
+            } catch (error) {
+                console.error('Error generating meal plan:', error);
+                console.log('Falling back to mock data...');
+                
+                // Fallback to mock data without showing error
                 currentMealPlan = mockMealPlan;
                 renderMealPlan();
                 updateBudgetSummary();
                 renderShoppingList();
                 
-                showSuccess('Meal plan generated successfully!');
-                
-            } catch (error) {
-                console.error('Error generating meal plan:', error);
-                showError('Failed to generate meal plan. Please try again.');
+                // Show a subtle notification instead of error
+                showSuccess('Using offline meal plan (backend not available)');
             } finally {
                 // Hide loading state
                 generateBtn.disabled = false;
@@ -454,9 +479,33 @@
             }
         }
 
-        function sendEmailNotification() {
-            // For standalone version, just show a success message
-            showSuccess('Meal plan saved! Email feature requires backend server.');
+        async function sendEmailNotification() {
+            try {
+                // Call the backend API
+                const response = await fetch('http://localhost:3000/api/send-plan', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        email: 'nizykevin98@gmail.com',
+                        mealPlan: currentMealPlan
+                    })
+                });
+
+                if (response.ok) {
+                    const result = await response.json();
+                    if (result.success) {
+                        showSuccess('Meal plan sent to your email!');
+                    } else {
+                        throw new Error(result.error || 'Email sending failed');
+                    }
+                } else {
+                    throw new Error('Email sending failed');
+                }
+            } catch (error) {
+                console.error('Error sending email:', error);
+                // Show a more helpful message
+                showSuccess('Email feature requires backend server. Meal plan saved locally!');
+            }
         }
 
         // Utility Functions

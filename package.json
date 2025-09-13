@@ -1,7 +1,7 @@
 {
-  "name": "rwanda-meal-planner-backend",
-  "version": "1.0.0",
-  "description": "Backend API for Rwanda Meal Planner - Healthy & Affordable meal planning for students",
+  "name": "rwanda-meal-planner",
+  "version": "2.0.0",
+  "description": "Personalized meal planning for Rwandan students focused on healthy weight gain and optimal nutrition",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -12,29 +12,26 @@
     "meal-planning",
     "nutrition",
     "rwanda",
-    "food-pricing",
-    "health"
+    "students",
+    "weight-gain",
+    "health",
+    "food",
+    "diet"
   ],
-  "author": "Kevin Nizy",
+  "author": "Kevin Nizigiyimana",
   "license": "MIT",
   "dependencies": {
-    "@sendgrid/mail": "^7.7.0",
-    "cheerio": "^1.0.0-rc.10",
-    "compression": "^1.7.4",
-    "cors": "^2.8.5",
-    "dotenv": "^8.2.0",
     "express": "^4.18.2",
-    "express-rate-limit": "^6.8.1",
-    "helmet": "^6.1.5",
+    "cors": "^2.8.5",
     "morgan": "^1.10.0",
-    "node-cron": "^2.0.3",
-    "node-fetch": "^2.6.7",
-    "nodemailer": "^6.10.1"
+    "compression": "^1.7.4",
+    "nodemailer": "^6.10.1",
+    "dotenv": "^16.3.1"
   },
   "devDependencies": {
-    "nodemon": "^3.0.2"
+    "nodemon": "^3.0.1"
   },
   "engines": {
-    "node": ">=12.0.0"
+    "node": ">=16.0.0"
   }
 }

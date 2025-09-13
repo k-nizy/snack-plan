@@ -1,572 +1,796 @@
 const express = require('express');
 const cors = require('cors');
-const helmet = require('helmet');
 const morgan = require('morgan');
 const compression = require('compression');
-const rateLimit = require('express-rate-limit');
-const cron = require('node-cron');
-const fetch = require('node-fetch');
-const cheerio = require('cheerio');
-const sgMail = require('@sendgrid/mail');
+const nodemailer = require('nodemailer');
 require('dotenv').config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 // Middleware
-app.use(helmet());
 app.use(compression());
 app.use(morgan('combined'));
 app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+  origin: [
+    'http://localhost:3000',
+    'http://127.0.0.1:5500',
+    'http://localhost:5500',
+    'file://'
+  ],
   credentials: true
 }));
 app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Rate limiting
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // limit each IP to 100 requests per windowMs
-  message: 'Too many requests from this IP, please try again later.'
-});
-app.use('/api/', limiter);
-
-// Initialize SendGrid
-if (process.env.SENDGRID_API_KEY) {
-  sgMail.setApiKey(process.env.SENDGRID_API_KEY);
-}
-
-// Data Storage (In production, use a proper database)
-let priceCache = {};
-let nutritionCache = {};
-let lastPriceUpdate = null;
-
-// Fallback price data (Rwandan market prices)
-const fallbackPrices = {
-  'rice_1kg': { id: 'rice_1kg', name: 'Rice (1kg)', category: 'grains', unit: 'kg', priceRwf: 1200, lastUpdated: new Date() },
-  'beans_1kg': { id: 'beans_1kg', name: 'Beans (1kg)', category: 'protein', unit: 'kg', priceRwf: 1800, lastUpdated: new Date() },
-  'plantains_1kg': { id: 'plantains_1kg', name: 'Plantains (1kg)', category: 'fruits', unit: 'kg', priceRwf: 800, lastUpdated: new Date() },
-  'sweet_potatoes_1kg': { id: 'sweet_potatoes_1kg', name: 'Sweet Potatoes (1kg)', category: 'vegetables', unit: 'kg', priceRwf: 600, lastUpdated: new Date() },
-  'eggs_dozen': { id: 'eggs_dozen', name: 'Eggs (dozen)', category: 'protein', unit: 'dozen', priceRwf: 2000, lastUpdated: new Date() },
-  'cabbage_1kg': { id: 'cabbage_1kg', name: 'Cabbage (1kg)', category: 'vegetables', unit: 'kg', priceRwf: 400, lastUpdated: new Date() },
-  'carrots_1kg': { id: 'carrots_1kg', name: 'Carrots (1kg)', category: 'vegetables', unit: 'kg', priceRwf: 500, lastUpdated: new Date() },
-  'onions_1kg': { id: 'onions_1kg', name: 'Onions (1kg)', category: 'vegetables', unit: 'kg', priceRwf: 700, lastUpdated: new Date() },
-  'tomatoes_1kg': { id: 'tomatoes_1kg', name: 'Tomatoes (1kg)', category: 'vegetables', unit: 'kg', priceRwf: 900, lastUpdated: new Date() },
-  'bananas_1kg': { id: 'bananas_1kg', name: 'Bananas (1kg)', category: 'fruits', unit: 'kg', priceRwf: 300, lastUpdated: new Date() },
-  'avocados_1kg': { id: 'avocados_1kg', name: 'Avocados (1kg)', category: 'fruits', unit: 'kg', priceRwf: 1500, lastUpdated: new Date() },
-  'sardines_can': { id: 'sardines_can', name: 'Sardines (can)', category: 'protein', unit: 'can', priceRwf: 1200, lastUpdated: new Date() },
-  'milk_1l': { id: 'milk_1l', name: 'Milk (1L)', category: 'dairy', unit: 'L', priceRwf: 1000, lastUpdated: new Date() },
-  'bread_loaf': { id: 'bread_loaf', name: 'Bread (loaf)', category: 'grains', unit: 'loaf', priceRwf: 500, lastUpdated: new Date() },
-  'peanut_butter_jar': { id: 'peanut_butter_jar', name: 'Peanut Butter (jar)', category: 'protein', unit: 'jar', priceRwf: 2500, lastUpdated: new Date() }
-};
-
-// Fallback nutrition data
-const fallbackNutrition = {
-  'rice': { calories: 130, protein: 2.7, carbs: 28, fiber: 0.4, vitaminC: 0, iron: 0.8, sugar: 0.1 },
-  'beans': { calories: 347, protein: 21.6, carbs: 63, fiber: 15.5, vitaminC: 1.2, iron: 6.7, sugar: 2.1 },
-  'plantains': { calories: 122, protein: 1.3, carbs: 32, fiber: 2.3, vitaminC: 18.4, iron: 0.6, sugar: 15.0 },
-  'sweet_potatoes': { calories: 86, protein: 1.6, carbs: 20, fiber: 3, vitaminC: 2.4, iron: 0.6, sugar: 4.2 },
-  'eggs': { calories: 155, protein: 13, carbs: 1.1, fiber: 0, vitaminC: 0, iron: 1.2, sugar: 1.1 },
-  'cabbage': { calories: 25, protein: 1.3, carbs: 6, fiber: 2.5, vitaminC: 36.6, iron: 0.5, sugar: 3.2 },
-  'carrots': { calories: 41, protein: 0.9, carbs: 10, fiber: 2.8, vitaminC: 5.9, iron: 0.3, sugar: 4.7 },
-  'onions': { calories: 40, protein: 1.1, carbs: 9, fiber: 1.7, vitaminC: 7.4, iron: 0.2, sugar: 4.2 },
-  'tomatoes': { calories: 18, protein: 0.9, carbs: 3.9, fiber: 1.2, vitaminC: 13.7, iron: 0.3, sugar: 2.6 },
-  'bananas': { calories: 89, protein: 1.1, carbs: 23, fiber: 2.6, vitaminC: 8.7, iron: 0.3, sugar: 12.2 },
-  'avocados': { calories: 160, protein: 2, carbs: 9, fiber: 7, vitaminC: 10, iron: 0.6, sugar: 0.7 },
-  'sardines': { calories: 208, protein: 25, carbs: 0, fiber: 0, vitaminC: 0, iron: 2.9, sugar: 0 },
-  'milk': { calories: 42, protein: 3.4, carbs: 5, fiber: 0, vitaminC: 0, iron: 0.1, sugar: 5 },
-  'bread': { calories: 265, protein: 9, carbs: 49, fiber: 2.7, vitaminC: 0, iron: 3.6, sugar: 5.7 },
-  'peanut_butter': { calories: 588, protein: 25, carbs: 20, fiber: 6, vitaminC: 0, iron: 1.9, sugar: 9.2 }
-};
-
-// Recipe database
-const recipes = {
-  breakfast: [
+// Enhanced Food Database with Weight Gain Focus
+const foodDatabase = {
+  // High-Calorie Healthy Foods for Weight Gain
+  proteins: [
     {
-      id: 'scrambled_eggs_tomatoes',
-      name: 'Scrambled Eggs with Tomatoes',
-      ingredients: [
-        { name: 'eggs', quantity: 2, unit: 'pieces' },
-        { name: 'tomatoes', quantity: 1, unit: 'piece' },
-        { name: 'onions', quantity: 0.5, unit: 'piece' }
-      ],
-      prepTime: 10,
-      difficulty: 'easy'
+      id: 'chicken_breast',
+      name: 'Chicken Breast',
+      calories: 165,
+      protein: 31,
+      carbs: 0,
+      fat: 3.6,
+      fiber: 0,
+      pricePerKg: 3500,
+      category: 'protein',
+      benefits: ['High protein', 'Low fat', 'Muscle building']
     },
     {
-      id: 'banana_smoothie',
-      name: 'Banana Smoothie',
-      ingredients: [
-        { name: 'bananas', quantity: 2, unit: 'pieces' },
-        { name: 'milk', quantity: 1, unit: 'cup' }
-      ],
-      prepTime: 5,
-      difficulty: 'easy'
+      id: 'eggs',
+      name: 'Eggs',
+      calories: 155,
+      protein: 13,
+      carbs: 1.1,
+      fat: 11,
+      fiber: 0,
+      pricePerKg: 2000,
+      category: 'protein',
+      benefits: ['Complete protein', 'B vitamins', 'Easy to cook']
     },
     {
-      id: 'avocado_toast',
-      name: 'Avocado Toast',
-      ingredients: [
-        { name: 'avocados', quantity: 0.5, unit: 'piece' },
-        { name: 'bread', quantity: 2, unit: 'slices' }
-      ],
-      prepTime: 5,
-      difficulty: 'easy'
+      id: 'peanut_butter',
+      name: 'Peanut Butter',
+      calories: 588,
+      protein: 25,
+      carbs: 20,
+      fat: 50,
+      fiber: 8,
+      pricePerKg: 4500,
+      category: 'protein',
+      benefits: ['High calories', 'Healthy fats', 'Easy snack']
     },
     {
-      id: 'boiled_eggs',
-      name: 'Boiled Eggs',
-      ingredients: [
-        { name: 'eggs', quantity: 2, unit: 'pieces' }
-      ],
-      prepTime: 8,
-      difficulty: 'easy'
+      id: 'beans',
+      name: 'Beans (Red)',
+      calories: 127,
+      protein: 8.7,
+      carbs: 22.8,
+      fat: 0.5,
+      fiber: 6.4,
+      pricePerKg: 1200,
+      category: 'protein',
+      benefits: ['Plant protein', 'Fiber', 'Iron']
+    },
+    {
+      id: 'fish_tilapia',
+      name: 'Tilapia Fish',
+      calories: 96,
+      protein: 20,
+      carbs: 0,
+      fat: 1.7,
+      fiber: 0,
+      pricePerKg: 2800,
+      category: 'protein',
+      benefits: ['Lean protein', 'Omega-3', 'Easy digest']
     }
   ],
-  lunch: [
+  
+  carbohydrates: [
     {
-      id: 'rice_beans',
-      name: 'Rice with Beans',
-      ingredients: [
-        { name: 'rice', quantity: 1, unit: 'cup' },
-        { name: 'beans', quantity: 0.5, unit: 'cup' },
-        { name: 'cabbage', quantity: 0.5, unit: 'cup' }
-      ],
-      prepTime: 30,
-      difficulty: 'medium'
+      id: 'rice_brown',
+      name: 'Brown Rice',
+      calories: 111,
+      protein: 2.6,
+      carbs: 23,
+      fat: 0.9,
+      fiber: 1.8,
+      pricePerKg: 1500,
+      category: 'carb',
+      benefits: ['Complex carbs', 'Fiber', 'B vitamins']
     },
     {
-      id: 'sweet_potato_sardines',
-      name: 'Sweet Potato with Sardines',
-      ingredients: [
-        { name: 'sweet_potatoes', quantity: 2, unit: 'pieces' },
-        { name: 'sardines', quantity: 1, unit: 'can' },
-        { name: 'carrots', quantity: 1, unit: 'piece' }
-      ],
-      prepTime: 25,
-      difficulty: 'easy'
+      id: 'sweet_potato',
+      name: 'Sweet Potato',
+      calories: 86,
+      protein: 1.6,
+      carbs: 20,
+      fat: 0.1,
+      fiber: 3,
+      pricePerKg: 800,
+      category: 'carb',
+      benefits: ['Beta carotene', 'Complex carbs', 'Antioxidants']
     },
     {
-      id: 'beans_plantains',
-      name: 'Beans with Plantains',
-      ingredients: [
-        { name: 'beans', quantity: 0.5, unit: 'cup' },
-        { name: 'plantains', quantity: 2, unit: 'pieces' },
-        { name: 'tomatoes', quantity: 1, unit: 'piece' }
-      ],
-      prepTime: 35,
-      difficulty: 'medium'
+      id: 'plantains',
+      name: 'Plantains',
+      calories: 122,
+      protein: 1.3,
+      carbs: 32,
+      fat: 0.4,
+      fiber: 2.3,
+      pricePerKg: 600,
+      category: 'carb',
+      benefits: ['High calories', 'Potassium', 'Vitamin C']
+    },
+    {
+      id: 'oats',
+      name: 'Oats',
+      calories: 389,
+      protein: 17,
+      carbs: 66,
+      fat: 7,
+      fiber: 11,
+      pricePerKg: 2500,
+      category: 'carb',
+      benefits: ['Slow release energy', 'Fiber', 'Protein']
     }
   ],
-  dinner: [
+  
+  healthy_fats: [
     {
-      id: 'plantain_stew',
-      name: 'Plantain Stew',
-      ingredients: [
-        { name: 'plantains', quantity: 2, unit: 'pieces' },
-        { name: 'tomatoes', quantity: 2, unit: 'pieces' },
-        { name: 'onions', quantity: 1, unit: 'piece' }
-      ],
-      prepTime: 30,
-      difficulty: 'medium'
+      id: 'avocado',
+      name: 'Avocado',
+      calories: 160,
+      protein: 2,
+      carbs: 9,
+      fat: 15,
+      fiber: 7,
+      pricePerKg: 3000,
+      category: 'fat',
+      benefits: ['Monounsaturated fats', 'Fiber', 'Potassium']
     },
     {
-      id: 'rice_cabbage',
-      name: 'Rice with Cabbage',
-      ingredients: [
-        { name: 'rice', quantity: 1, unit: 'cup' },
-        { name: 'cabbage', quantity: 1, unit: 'cup' },
-        { name: 'onions', quantity: 0.5, unit: 'piece' }
-      ],
-      prepTime: 25,
-      difficulty: 'easy'
+      id: 'nuts_mixed',
+      name: 'Mixed Nuts',
+      calories: 607,
+      protein: 20,
+      carbs: 21,
+      fat: 54,
+      fiber: 7,
+      pricePerKg: 8000,
+      category: 'fat',
+      benefits: ['Healthy fats', 'Protein', 'Vitamins']
     },
     {
-      id: 'avocado_salad',
-      name: 'Avocado Salad',
-      ingredients: [
-        { name: 'avocados', quantity: 1, unit: 'piece' },
-        { name: 'tomatoes', quantity: 2, unit: 'pieces' },
-        { name: 'onions', quantity: 0.5, unit: 'piece' }
-      ],
-      prepTime: 15,
-      difficulty: 'easy'
+      id: 'olive_oil',
+      name: 'Olive Oil',
+      calories: 884,
+      protein: 0,
+      carbs: 0,
+      fat: 100,
+      fiber: 0,
+      pricePerL: 5000,
+      category: 'fat',
+      benefits: ['Monounsaturated fats', 'Antioxidants', 'Heart healthy']
+    }
+  ],
+  
+  vegetables: [
+    {
+      id: 'spinach',
+      name: 'Spinach',
+      calories: 23,
+      protein: 2.9,
+      carbs: 3.6,
+      fat: 0.4,
+      fiber: 2.2,
+      pricePerKg: 1000,
+      category: 'vegetable',
+      benefits: ['Iron', 'Folate', 'Vitamin K']
+    },
+    {
+      id: 'carrots',
+      name: 'Carrots',
+      calories: 41,
+      protein: 0.9,
+      carbs: 10,
+      fat: 0.2,
+      fiber: 2.8,
+      pricePerKg: 800,
+      category: 'vegetable',
+      benefits: ['Beta carotene', 'Vitamin A', 'Antioxidants']
+    },
+    {
+      id: 'tomatoes',
+      name: 'Tomatoes',
+      calories: 18,
+      protein: 0.9,
+      carbs: 3.9,
+      fat: 0.2,
+      fiber: 1.2,
+      pricePerKg: 1200,
+      category: 'vegetable',
+      benefits: ['Lycopene', 'Vitamin C', 'Antioxidants']
+    }
+  ],
+  
+  fruits: [
+    {
+      id: 'bananas',
+      name: 'Bananas',
+      calories: 89,
+      protein: 1.1,
+      carbs: 23,
+      fat: 0.3,
+      fiber: 2.6,
+      pricePerKg: 1000,
+      category: 'fruit',
+      benefits: ['Potassium', 'Quick energy', 'B6']
+    },
+    {
+      id: 'mangoes',
+      name: 'Mangoes',
+      calories: 60,
+      protein: 0.8,
+      carbs: 15,
+      fat: 0.4,
+      fiber: 1.6,
+      pricePerKg: 1500,
+      category: 'fruit',
+      benefits: ['Vitamin C', 'Beta carotene', 'Natural sugar']
     }
   ]
 };
 
-// Price scraping function
-async function scrapeKimironkoPrices() {
-  try {
-    console.log('🔄 Scraping prices from Kimironko Market...');
-    
-    // This is a simplified scraping example
-    // In production, you'd need to handle dynamic content, pagination, etc.
-    const response = await fetch('https://kimironkomarket.rw/', {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-      }
-    });
-    
-    if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
-    }
-    
-    const html = await response.text();
-    const $ = cheerio.load(html);
-    
-    // Extract prices (this is a simplified example - actual implementation would be more complex)
-    const scrapedPrices = {};
-    
-    // For now, we'll use fallback data but log that we attempted scraping
-    console.log('⚠️  Kimironko scraping not fully implemented - using fallback data');
-    
-    return scrapedPrices;
-  } catch (error) {
-    console.error('❌ Error scraping Kimironko prices:', error.message);
-    return {};
+// Goal Setting System
+const goalTypes = {
+  weight_gain: {
+    name: 'Weight Gain',
+    description: 'Healthy weight gain for students',
+    calorieMultiplier: 1.2,
+    proteinTarget: 1.6, // g per kg body weight
+    carbTarget: 4, // g per kg body weight
+    fatTarget: 1 // g per kg body weight
+  },
+  muscle_building: {
+    name: 'Muscle Building',
+    description: 'Build lean muscle mass',
+    calorieMultiplier: 1.3,
+    proteinTarget: 2.2,
+    carbTarget: 4,
+    fatTarget: 1.2
+  },
+  energy_boost: {
+    name: 'Energy Boost',
+    description: 'Increase energy for studies',
+    calorieMultiplier: 1.1,
+    proteinTarget: 1.4,
+    carbTarget: 5,
+    fatTarget: 0.8
   }
-}
+};
 
-// WFP HDX API fallback
-async function fetchWFPPrices() {
-  try {
-    console.log('🔄 Fetching prices from WFP HDX API...');
-    
-    const response = await fetch('https://api.hdx.rwlabs.org/api/3/action/datastore_search?resource_id=some-resource-id');
-    
-    if (!response.ok) {
-      throw new Error(`WFP API error! status: ${response.status}`);
-    }
-    
-    const data = await response.json();
-    console.log('✅ WFP prices fetched successfully');
-    
-    // Process WFP data (implementation would depend on actual API structure)
-    return {};
-  } catch (error) {
-    console.error('❌ Error fetching WFP prices:', error.message);
-    return {};
-  }
-}
-
-// Update price cache
-async function updatePriceCache() {
-  try {
-    let newPrices = {};
-    
-    // Try Kimironko scraping first
-    const kimironkoPrices = await scrapeKimironkoPrices();
-    if (Object.keys(kimironkoPrices).length > 0) {
-      newPrices = { ...kimironkoPrices };
-    } else {
-      // Fallback to WFP API
-      const wfpPrices = await fetchWFPPrices();
-      if (Object.keys(wfpPrices).length > 0) {
-        newPrices = { ...wfpPrices };
-      } else {
-        // Use fallback data
-        newPrices = { ...fallbackPrices };
-        console.log('⚠️  Using fallback price data');
-      }
-    }
-    
-    priceCache = newPrices;
-    lastPriceUpdate = new Date();
-    console.log('✅ Price cache updated successfully');
-    
-  } catch (error) {
-    console.error('❌ Error updating price cache:', error.message);
-    // Use fallback data as last resort
-    priceCache = fallbackPrices;
-    lastPriceUpdate = new Date();
-  }
-}
-
-// Get nutrition data
-async function getNutritionData(ingredient) {
-  if (nutritionCache[ingredient]) {
-    return nutritionCache[ingredient];
+// Calculate daily calorie needs
+function calculateDailyCalories(weight, height, age, gender, activityLevel, goalType) {
+  // BMR calculation (Mifflin-St Jeor Equation)
+  let bmr;
+  if (gender === 'male') {
+    bmr = 10 * weight + 6.25 * height - 5 * age + 5;
+  } else {
+    bmr = 10 * weight + 6.25 * height - 5 * age - 161;
   }
   
-  try {
-    // Try OpenFoodFacts API
-    const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${ingredient}.json`);
-    
-    if (response.ok) {
-      const data = await response.json();
-      if (data.status === 1 && data.product) {
-        const nutrition = {
-          calories: data.product.nutriments['energy-kcal_100g'] || 0,
-          protein: data.product.nutriments['proteins_100g'] || 0,
-          carbs: data.product.nutriments['carbohydrates_100g'] || 0,
-          fiber: data.product.nutriments['fiber_100g'] || 0,
-          vitaminC: data.product.nutriments['vitamin-c_100g'] || 0,
-          iron: data.product.nutriments['iron_100g'] || 0,
-          sugar: data.product.nutriments['sugars_100g'] || 0
-        };
-        
-        nutritionCache[ingredient] = nutrition;
-        return nutrition;
-      }
-    }
-  } catch (error) {
-    console.error(`❌ Error fetching nutrition for ${ingredient}:`, error.message);
-  }
+  // Activity multipliers
+  const activityMultipliers = {
+    sedentary: 1.2,
+    light: 1.375,
+    moderate: 1.55,
+    active: 1.725,
+    very_active: 1.9
+  };
   
-  // Use fallback nutrition data
-  const fallback = fallbackNutrition[ingredient] || fallbackNutrition['rice'];
-  nutritionCache[ingredient] = fallback;
-  return fallback;
+  const tdee = bmr * activityMultipliers[activityLevel];
+  const goalCalories = tdee * goalTypes[goalType].calorieMultiplier;
+  
+  return Math.round(goalCalories);
 }
 
-// Calculate meal cost
-function calculateMealCost(meal) {
+// Generate personalized meal plan
+async function generatePersonalizedMealPlan(userProfile) {
+  const { weight, height, age, gender, activityLevel, goalType, budget, preferences } = userProfile;
+  
+  const dailyCalories = calculateDailyCalories(weight, height, age, gender, activityLevel, goalType);
+  const goal = goalTypes[goalType];
+  
+  // Calculate macro targets
+  const proteinTarget = Math.round(weight * goal.proteinTarget);
+  const carbTarget = Math.round(weight * goal.carbTarget);
+  const fatTarget = Math.round(weight * goal.fatTarget);
+  
+  const weeklyPlan = {
+    monday: { meals: {} },
+    tuesday: { meals: {} },
+    wednesday: { meals: {} },
+    thursday: { meals: {} },
+    friday: { meals: {} },
+    saturday: { meals: {} },
+    sunday: { meals: {} }
+  };
+  
+  const days = Object.keys(weeklyPlan);
   let totalCost = 0;
+  const shoppingList = {};
+  const nutritionSummary = { 
+    dailyAverage: { 
+      calories: 0, 
+      protein: 0, 
+      carbs: 0, 
+      fat: 0, 
+      fiber: 0 
+    },
+    weeklyTotal: {
+      calories: 0,
+      protein: 0,
+      carbs: 0,
+      fat: 0,
+      fiber: 0
+    }
+  };
   
-  meal.ingredients.forEach(ingredient => {
-    const priceKey = `${ingredient.name}_${ingredient.unit === 'pieces' ? '1kg' : ingredient.unit}`;
-    const price = priceCache[priceKey] || fallbackPrices[priceKey];
+  // Generate meals for each day
+  for (const day of days) {
+    const dayMeals = {};
+    let dayCalories = 0;
+    let dayProtein = 0;
+    let dayCarbs = 0;
+    let dayFat = 0;
+    let dayFiber = 0;
     
-    if (price) {
-      // Convert quantity to match price unit
-      let quantity = ingredient.quantity;
-      if (ingredient.unit === 'pieces' && price.unit === 'kg') {
-        // Rough conversion: 1 piece ≈ 0.2kg for most items
-        quantity = quantity * 0.2;
-      } else if (ingredient.unit === 'cup' && price.unit === 'kg') {
-        // Rough conversion: 1 cup ≈ 0.2kg
-        quantity = quantity * 0.2;
+    // Breakfast (25% of daily calories)
+    const breakfastCalories = Math.round(dailyCalories * 0.25);
+    const breakfast = generateMeal('breakfast', breakfastCalories, goal, preferences);
+    dayMeals.breakfast = breakfast;
+    dayCalories += breakfast.calories;
+    dayProtein += breakfast.protein;
+    dayCarbs += breakfast.carbs;
+    dayFat += breakfast.fat;
+    dayFiber += breakfast.fiber;
+    totalCost += breakfast.cost;
+    
+    // Lunch (35% of daily calories)
+    const lunchCalories = Math.round(dailyCalories * 0.35);
+    const lunch = generateMeal('lunch', lunchCalories, goal, preferences);
+    dayMeals.lunch = lunch;
+    dayCalories += lunch.calories;
+    dayProtein += lunch.protein;
+    dayCarbs += lunch.carbs;
+    dayFat += lunch.fat;
+    dayFiber += lunch.fiber;
+    totalCost += lunch.cost;
+    
+    // Dinner (30% of daily calories)
+    const dinnerCalories = Math.round(dailyCalories * 0.30);
+    const dinner = generateMeal('dinner', dinnerCalories, goal, preferences);
+    dayMeals.dinner = dinner;
+    dayCalories += dinner.calories;
+    dayProtein += dinner.protein;
+    dayCarbs += dinner.carbs;
+    dayFat += dinner.fat;
+    dayFiber += dinner.fiber;
+    totalCost += dinner.cost;
+    
+    // Snacks (10% of daily calories)
+    const snackCalories = Math.round(dailyCalories * 0.10);
+    const snack = generateMeal('snack', snackCalories, goal, preferences);
+    dayMeals.snack = snack;
+    dayCalories += snack.calories;
+    dayProtein += snack.protein;
+    dayCarbs += snack.carbs;
+    dayFat += snack.fat;
+    dayFiber += snack.fiber;
+    totalCost += snack.cost;
+    
+    // Add to shopping list
+    addToShoppingList(breakfast, shoppingList);
+    addToShoppingList(lunch, shoppingList);
+    addToShoppingList(dinner, shoppingList);
+    addToShoppingList(snack, shoppingList);
+    
+    weeklyPlan[day].meals = dayMeals;
+    weeklyPlan[day].nutrition = {
+      calories: dayCalories,
+      protein: dayProtein,
+      carbs: dayCarbs,
+      fat: dayFat,
+      fiber: dayFiber
+    };
+    
+    // Add to weekly totals
+    nutritionSummary.weeklyTotal.calories += dayCalories;
+    nutritionSummary.weeklyTotal.protein += dayProtein;
+    nutritionSummary.weeklyTotal.carbs += dayCarbs;
+    nutritionSummary.weeklyTotal.fat += dayFat;
+    nutritionSummary.weeklyTotal.fiber += dayFiber;
+  }
+  
+  // Calculate daily averages
+  nutritionSummary.dailyAverage = {
+    calories: Math.round(nutritionSummary.weeklyTotal.calories / 7),
+    protein: Math.round(nutritionSummary.weeklyTotal.protein / 7 * 10) / 10,
+    carbs: Math.round(nutritionSummary.weeklyTotal.carbs / 7 * 10) / 10,
+    fat: Math.round(nutritionSummary.weeklyTotal.fat / 7 * 10) / 10,
+    fiber: Math.round(nutritionSummary.weeklyTotal.fiber / 7 * 10) / 10
+  };
+  
+  const planId = `plan_${Date.now()}`;
+  
+  return {
+    success: true,
+    planId,
+    userProfile,
+    dailyCalories,
+    macroTargets: {
+      protein: proteinTarget,
+      carbs: carbTarget,
+      fat: fatTarget
+    },
+    weeklyCost: totalCost,
+    nutritionSummary,
+    shoppingList: Object.values(shoppingList),
+    weeklyPlan
+  };
+}
+
+// Generate a single meal
+function generateMeal(mealType, targetCalories, goal, preferences) {
+  const mealRecipes = {
+    breakfast: [
+      {
+        name: 'Protein Oatmeal',
+        ingredients: [
+          { name: 'oats', quantity: 0.5, unit: 'cup' },
+          { name: 'peanut_butter', quantity: 2, unit: 'tbsp' },
+          { name: 'bananas', quantity: 1, unit: 'piece' },
+          { name: 'milk', quantity: 1, unit: 'cup' }
+        ],
+        prepTime: 10,
+        difficulty: 'easy'
+      },
+      {
+        name: 'Scrambled Eggs with Avocado',
+        ingredients: [
+          { name: 'eggs', quantity: 3, unit: 'pieces' },
+          { name: 'avocado', quantity: 0.5, unit: 'piece' },
+          { name: 'tomatoes', quantity: 1, unit: 'piece' },
+          { name: 'olive_oil', quantity: 1, unit: 'tbsp' }
+        ],
+        prepTime: 15,
+        difficulty: 'easy'
       }
-      
-      totalCost += quantity * price.priceRwf;
+    ],
+    lunch: [
+      {
+        name: 'Chicken Rice Bowl',
+        ingredients: [
+          { name: 'chicken_breast', quantity: 150, unit: 'g' },
+          { name: 'rice_brown', quantity: 1, unit: 'cup' },
+          { name: 'spinach', quantity: 1, unit: 'cup' },
+          { name: 'carrots', quantity: 0.5, unit: 'cup' }
+        ],
+        prepTime: 25,
+        difficulty: 'medium'
+      },
+      {
+        name: 'Beans and Plantains',
+        ingredients: [
+          { name: 'beans', quantity: 1, unit: 'cup' },
+          { name: 'plantains', quantity: 2, unit: 'pieces' },
+          { name: 'tomatoes', quantity: 2, unit: 'pieces' },
+          { name: 'onions', quantity: 0.5, unit: 'piece' }
+        ],
+        prepTime: 30,
+        difficulty: 'medium'
+      }
+    ],
+    dinner: [
+      {
+        name: 'Fish with Sweet Potato',
+        ingredients: [
+          { name: 'fish_tilapia', quantity: 200, unit: 'g' },
+          { name: 'sweet_potato', quantity: 2, unit: 'pieces' },
+          { name: 'spinach', quantity: 1, unit: 'cup' },
+          { name: 'olive_oil', quantity: 1, unit: 'tbsp' }
+        ],
+        prepTime: 20,
+        difficulty: 'easy'
+      }
+    ],
+    snack: [
+      {
+        name: 'Nut and Fruit Mix',
+        ingredients: [
+          { name: 'nuts_mixed', quantity: 30, unit: 'g' },
+          { name: 'bananas', quantity: 1, unit: 'piece' },
+          { name: 'mangoes', quantity: 0.5, unit: 'piece' }
+        ],
+        prepTime: 5,
+        difficulty: 'easy'
+      }
+    ]
+  };
+  
+  const recipes = mealRecipes[mealType] || mealRecipes.breakfast;
+  const selectedRecipe = recipes[Math.floor(Math.random() * recipes.length)];
+  
+  // Calculate nutrition and cost
+  let calories = 0;
+  let protein = 0;
+  let carbs = 0;
+  let fat = 0;
+  let fiber = 0;
+  let cost = 0;
+  
+  selectedRecipe.ingredients.forEach(ingredient => {
+    const food = findFoodById(ingredient.name);
+    if (food) {
+      const multiplier = ingredient.quantity / 100; // Convert to 100g portions
+      calories += food.calories * multiplier;
+      protein += food.protein * multiplier;
+      carbs += food.carbs * multiplier;
+      fat += food.fat * multiplier;
+      fiber += food.fiber * multiplier;
+      cost += (food.pricePerKg || food.pricePerL || 0) * (ingredient.quantity / 1000);
     }
   });
   
-  return Math.round(totalCost);
+  return {
+    name: selectedRecipe.name,
+    ingredients: selectedRecipe.ingredients,
+    calories: Math.round(calories),
+    protein: Math.round(protein * 10) / 10,
+    carbs: Math.round(carbs * 10) / 10,
+    fat: Math.round(fat * 10) / 10,
+    fiber: Math.round(fiber * 10) / 10,
+    cost: Math.round(cost),
+    prepTime: selectedRecipe.prepTime,
+    difficulty: selectedRecipe.difficulty
+  };
 }
 
-// Generate meal plan algorithm
-async function generateMealPlan(budget = 20000, preferences = {}) {
-  try {
-    console.log(`🎯 Generating meal plan for budget: ${budget} RWF`);
-    
-    const weeklyPlan = {
-      monday: { meals: {} },
-      tuesday: { meals: {} },
-      wednesday: { meals: {} },
-      thursday: { meals: {} },
-      friday: { meals: {} },
-      saturday: { meals: {} },
-      sunday: { meals: {} }
-    };
-    
-    const days = Object.keys(weeklyPlan);
-    let totalCost = 0;
-    const shoppingList = {};
-    const nutritionSummary = { dailyAverage: { calories: 0, protein: 0, fiber: 0, vitaminC: 0, iron: 0, sugar: 0 } };
-    
-    // Generate meals for each day
-    for (const day of days) {
-      const dayMeals = {};
-      
-      // Select one meal from each category
-      for (const [mealType, mealRecipes] of Object.entries(recipes)) {
-        const randomMeal = mealRecipes[Math.floor(Math.random() * mealRecipes.length)];
-        const mealCost = calculateMealCost(randomMeal);
-        
-        dayMeals[mealType] = {
-          name: randomMeal.name,
-          ingredients: randomMeal.ingredients,
-          estimatedCost: mealCost
-        };
-        
-        totalCost += mealCost;
-        
-        // Add to shopping list
-        randomMeal.ingredients.forEach(ingredient => {
-          const key = ingredient.name;
-          if (shoppingList[key]) {
-            shoppingList[key].quantity += ingredient.quantity;
-          } else {
-            const priceKey = `${ingredient.name}_${ingredient.unit === 'pieces' ? '1kg' : ingredient.unit}`;
-            const price = priceCache[priceKey] || fallbackPrices[priceKey];
-            
-            shoppingList[key] = {
-              id: key,
-              name: price ? price.name : ingredient.name,
-              quantity: ingredient.quantity,
-              unit: price ? price.unit : ingredient.unit,
-              unitPrice: price ? price.priceRwf : 0,
-              totalPrice: 0
-            };
-          }
-        });
-      }
-      
-      // Add healthy drink
-      dayMeals.healthyDrink = 'Water with Lemon';
-      totalCost += 50; // Estimated cost for lemon
-      
-      weeklyPlan[day].meals = dayMeals;
-    }
-    
-    // Calculate shopping list totals
-    Object.values(shoppingList).forEach(item => {
-      item.totalPrice = item.quantity * item.unitPrice;
-    });
-    
-    // Calculate nutrition summary (simplified)
-    const totalNutrition = { calories: 0, protein: 0, fiber: 0, vitaminC: 0, iron: 0, sugar: 0 };
-    
-    for (const day of days) {
-      for (const [mealType, meal] of Object.entries(weeklyPlan[day].meals)) {
-        if (meal.ingredients) {
-          for (const ingredient of meal.ingredients) {
-            const nutrition = await getNutritionData(ingredient.name);
-            const multiplier = ingredient.quantity * 0.1; // Rough conversion to 100g portions
-            
-            totalNutrition.calories += nutrition.calories * multiplier;
-            totalNutrition.protein += nutrition.protein * multiplier;
-            totalNutrition.fiber += nutrition.fiber * multiplier;
-            totalNutrition.vitaminC += nutrition.vitaminC * multiplier;
-            totalNutrition.iron += nutrition.iron * multiplier;
-            totalNutrition.sugar += nutrition.sugar * multiplier;
-          }
-        }
-      }
-    }
-    
-    // Calculate daily averages
-    nutritionSummary.dailyAverage = {
-      calories: Math.round(totalNutrition.calories / 7),
-      protein: Math.round(totalNutrition.protein / 7 * 10) / 10,
-      fiber: Math.round(totalNutrition.fiber / 7 * 10) / 10,
-      vitaminC: Math.round(totalNutrition.vitaminC / 7 * 10) / 10,
-      iron: Math.round(totalNutrition.iron / 7 * 10) / 10,
-      sugar: Math.round(totalNutrition.sugar / 7 * 10) / 10
-    };
-    
-    const planId = `plan_${Date.now()}`;
-    
-    return {
-      success: true,
-      planId,
-      weeklyCost: totalCost,
-      nutritionSummary,
-      shoppingList: Object.values(shoppingList),
-      weeklyPlan
-    };
-    
-  } catch (error) {
-    console.error('❌ Error generating meal plan:', error.message);
-    throw error;
+// Find food by ID
+function findFoodById(id) {
+  for (const category of Object.values(foodDatabase)) {
+    const food = category.find(item => item.id === id);
+    if (food) return food;
   }
+  return null;
 }
 
-// Send email notification
+// Add to shopping list
+function addToShoppingList(meal, shoppingList) {
+  meal.ingredients.forEach(ingredient => {
+    const key = ingredient.name;
+    if (shoppingList[key]) {
+      shoppingList[key].quantity += ingredient.quantity;
+    } else {
+      const food = findFoodById(ingredient.name);
+      if (food) {
+        shoppingList[key] = {
+          id: key,
+          name: food.name,
+          quantity: ingredient.quantity,
+          unit: ingredient.unit,
+          unitPrice: food.pricePerKg || food.pricePerL || 0,
+          totalPrice: 0,
+          category: food.category
+        };
+      }
+    }
+  });
+}
+
+// Email functionality
 async function sendEmailNotification(email, mealPlan) {
   try {
-    if (!process.env.SENDGRID_API_KEY) {
-      console.log('⚠️  SendGrid API key not configured - logging email instead');
-      console.log('Email would be sent to:', email);
-      console.log('Meal plan:', JSON.stringify(mealPlan, null, 2));
-      return { success: true, message: 'Email logged (SendGrid not configured)' };
-    }
+    const transporter = nodemailer.createTransporter({
+      service: 'gmail',
+      auth: {
+        user: process.env.GMAIL_USER,
+        pass: process.env.GMAIL_APP_PASSWORD
+      }
+    });
+
+    const htmlContent = createEmailHTML(mealPlan);
     
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <style>
-          body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-          .header { background: #60A5FA; color: white; padding: 20px; text-align: center; }
-          .content { padding: 20px; }
-          .meal-card { background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 8px; padding: 15px; margin: 10px 0; }
-          .shopping-list { background: #e8f5e8; padding: 15px; border-radius: 8px; margin: 20px 0; }
-          .total { font-weight: bold; font-size: 18px; color: #28a745; }
-        </style>
-      </head>
-      <body>
-        <div class="header">
-          <h1>🍽️ Your Weekly Meal Plan</h1>
-          <p>Budget: ${mealPlan.weeklyCost.toLocaleString()} RWF</p>
-        </div>
-        <div class="content">
-          <h2>Weekly Meals</h2>
-          ${Object.entries(mealPlan.weeklyPlan).map(([day, dayData]) => `
-            <div class="meal-card">
-              <h3>${day.charAt(0).toUpperCase() + day.slice(1)}</h3>
-              ${Object.entries(dayData.meals).map(([mealType, meal]) => `
-                <p><strong>${mealType.charAt(0).toUpperCase() + mealType.slice(1)}:</strong> ${meal.name} (${meal.estimatedCost} RWF)</p>
-              `).join('')}
-            </div>
-          `).join('')}
-          
-          <div class="shopping-list">
-            <h2>🛒 Shopping List</h2>
-            ${mealPlan.shoppingList.map(item => `
-              <p>${item.name} - ${item.quantity} ${item.unit} - ${item.totalPrice.toLocaleString()} RWF</p>
-            `).join('')}
-            <p class="total">Total: ${mealPlan.shoppingList.reduce((sum, item) => sum + item.totalPrice, 0).toLocaleString()} RWF</p>
-          </div>
-        </div>
-      </body>
-      </html>
-    `;
-    
-    const msg = {
+    const mailOptions = {
+      from: process.env.GMAIL_USER,
       to: email,
-      from: process.env.SENDGRID_FROM_EMAIL || 'noreply@rwandamealplanner.com',
-      subject: 'Your Weekly Meal Plan - Rwanda Meal Planner',
+      subject: `🍽️ Your Personalized Meal Plan - ${mealPlan.planId}`,
+      text: createEmailText(mealPlan),
       html: htmlContent
     };
+
+    const info = await transporter.sendMail(mailOptions);
+    console.log('✅ Email sent successfully:', info.messageId);
     
-    await sgMail.send(msg);
-    console.log('✅ Email sent successfully to:', email);
-    
-    return { success: true, message: 'Email sent successfully' };
+    return { 
+      success: true, 
+      message: 'Meal plan sent to your email successfully!' 
+    };
     
   } catch (error) {
-    console.error('❌ Error sending email:', error.message);
-    throw error;
+    console.error('❌ Email failed:', error.message);
+    return { 
+      success: false, 
+      message: 'Email sending failed: ' + error.message 
+    };
   }
+}
+
+// Create email HTML
+function createEmailHTML(mealPlan) {
+  return `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <title>Your Personalized Meal Plan</title>
+      <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f8f9fa; }
+        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0; }
+        .content { background: white; padding: 30px; border-radius: 0 0 10px 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .goal-card { background: #e8f5e8; padding: 20px; border-radius: 8px; margin: 20px 0; }
+        .meal-card { background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 8px; padding: 20px; margin: 15px 0; }
+        .nutrition-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 15px; margin: 20px 0; }
+        .nutrition-item { background: #f8f9fa; padding: 15px; border-radius: 8px; text-align: center; }
+        .nutrition-value { font-size: 24px; font-weight: bold; color: #667eea; }
+        .nutrition-label { font-size: 12px; color: #666; text-transform: uppercase; }
+      </style>
+    </head>
+    <body>
+      <div class="header">
+        <h1>🍽️ Your Personalized Meal Plan</h1>
+        <p>Plan ID: ${mealPlan.planId} | Weekly Cost: ${mealPlan.weeklyCost.toLocaleString()} RWF</p>
+        <p>Goal: ${mealPlan.userProfile.goalType} | Daily Calories: ${mealPlan.dailyCalories}</p>
+      </div>
+      
+      <div class="content">
+        <div class="goal-card">
+          <h2>🎯 Your Goals</h2>
+          <p><strong>Goal:</strong> ${mealPlan.userProfile.goalType}</p>
+          <p><strong>Daily Calories:</strong> ${mealPlan.dailyCalories}</p>
+          <p><strong>Protein Target:</strong> ${mealPlan.macroTargets.protein}g</p>
+          <p><strong>Carbs Target:</strong> ${mealPlan.macroTargets.carbs}g</p>
+          <p><strong>Fat Target:</strong> ${mealPlan.macroTargets.fat}g</p>
+        </div>
+        
+        <h2>📅 Weekly Meal Plan</h2>
+        ${Object.entries(mealPlan.weeklyPlan).map(([day, dayData]) => `
+          <div class="meal-card">
+            <h3>${day.charAt(0).toUpperCase() + day.slice(1)}</h3>
+            <div class="nutrition-grid">
+              <div class="nutrition-item">
+                <div class="nutrition-value">${dayData.nutrition.calories}</div>
+                <div class="nutrition-label">Calories</div>
+              </div>
+              <div class="nutrition-item">
+                <div class="nutrition-value">${dayData.nutrition.protein}g</div>
+                <div class="nutrition-label">Protein</div>
+              </div>
+              <div class="nutrition-item">
+                <div class="nutrition-value">${dayData.nutrition.carbs}g</div>
+                <div class="nutrition-label">Carbs</div>
+              </div>
+              <div class="nutrition-item">
+                <div class="nutrition-value">${dayData.nutrition.fat}g</div>
+                <div class="nutrition-label">Fat</div>
+              </div>
+            </div>
+            ${Object.entries(dayData.meals).map(([mealType, meal]) => `
+              <div style="margin: 10px 0; padding: 10px; background: white; border-radius: 4px;">
+                <strong>${mealType.charAt(0).toUpperCase() + mealType.slice(1)}:</strong> ${meal.name}
+                <br><small>${meal.calories} cal | ${meal.protein}g protein | ${meal.cost} RWF</small>
+              </div>
+            `).join('')}
+          </div>
+        `).join('')}
+        
+        <h2>🛒 Shopping List</h2>
+        <div style="background: #e8f5e8; padding: 20px; border-radius: 8px;">
+          ${mealPlan.shoppingList.map(item => `
+            <div style="display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #ddd;">
+              <span><strong>${item.name}</strong> - ${item.quantity} ${item.unit}</span>
+              <span style="color: #28a745; font-weight: bold;">${item.totalPrice.toLocaleString()} RWF</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+}
+
+// Create email text
+function createEmailText(mealPlan) {
+  return `
+🍽️ YOUR PERSONALIZED MEAL PLAN
+
+Plan ID: ${mealPlan.planId}
+Weekly Cost: ${mealPlan.weeklyCost.toLocaleString()} RWF
+Goal: ${mealPlan.userProfile.goalType}
+Daily Calories: ${mealPlan.dailyCalories}
+
+🎯 YOUR GOALS:
+- Protein Target: ${mealPlan.macroTargets.protein}g
+- Carbs Target: ${mealPlan.macroTargets.carbs}g  
+- Fat Target: ${mealPlan.macroTargets.fat}g
+
+📅 WEEKLY MEAL PLAN:
+${Object.entries(mealPlan.weeklyPlan).map(([day, dayData]) => `
+${day.charAt(0).toUpperCase() + day.slice(1)}:
+  Calories: ${dayData.nutrition.calories} | Protein: ${dayData.nutrition.protein}g
+  ${Object.entries(dayData.meals).map(([mealType, meal]) => 
+    `${mealType}: ${meal.name} (${meal.calories} cal, ${meal.protein}g protein)`
+  ).join('\n  ')}
+`).join('\n')}
+
+🛒 SHOPPING LIST:
+${mealPlan.shoppingList.map(item => 
+  `• ${item.name} - ${item.quantity} ${item.unit} - ${item.totalPrice.toLocaleString()} RWF`
+).join('\n')}
+
+Total Cost: ${mealPlan.weeklyCost.toLocaleString()} RWF
+
+---
+Rwanda Meal Planner - Your Personal Nutrition Coach
+  `;
 }
 
 // API Routes
 
-// GET /api/prices
-app.get('/api/prices', (req, res) => {
-  try {
-    res.json({
-      success: true,
-      data: priceCache,
-      lastUpdated: lastPriceUpdate,
-      source: Object.keys(priceCache).length > 0 ? 'kimironko' : 'fallback'
-    });
-  } catch (error) {
-    console.error('❌ Error fetching prices:', error.message);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch price data'
-    });
-  }
+// Health check
+app.get('/api/health', (req, res) => {
+  res.json({
+    success: true,
+    status: 'healthy',
+    timestamp: new Date().toISOString(),
+    version: '2.0.0'
+  });
 });
 
-// POST /api/generate-plan
+// Get goal types
+app.get('/api/goals', (req, res) => {
+  res.json({
+    success: true,
+    goals: goalTypes
+  });
+});
+
+// Get food database
+app.get('/api/foods', (req, res) => {
+  res.json({
+    success: true,
+    foods: foodDatabase
+  });
+});
+
+// Generate personalized meal plan
 app.post('/api/generate-plan', async (req, res) => {
   try {
-    const { budget = 20000, preferences = {} } = req.body;
+    const { userProfile } = req.body;
     
-    if (budget < 10000) {
+    if (!userProfile) {
       return res.status(400).json({
         success: false,
-        error: 'Budget too low. Minimum 10,000 RWF required.'
+        error: 'User profile is required'
       });
     }
     
-    const mealPlan = await generateMealPlan(budget, preferences);
-    
+    const mealPlan = await generatePersonalizedMealPlan(userProfile);
     res.json(mealPlan);
     
   } catch (error) {
@@ -578,7 +802,7 @@ app.post('/api/generate-plan', async (req, res) => {
   }
 });
 
-// POST /api/send-plan
+// Send email
 app.post('/api/send-plan', async (req, res) => {
   try {
     const { email, mealPlan } = req.body;
@@ -591,62 +815,23 @@ app.post('/api/send-plan', async (req, res) => {
     }
     
     const result = await sendEmailNotification(email, mealPlan);
-    
     res.json(result);
     
   } catch (error) {
     console.error('❌ Error sending email:', error.message);
     res.status(500).json({
       success: false,
-      error: 'Failed to send email notification'
+      error: 'Failed to send email'
     });
   }
 });
 
-// Health check endpoint
-app.get('/api/health', (req, res) => {
-  res.json({
-    success: true,
-    status: 'healthy',
-    timestamp: new Date().toISOString(),
-    priceCacheSize: Object.keys(priceCache).length,
-    lastPriceUpdate: lastPriceUpdate
-  });
-});
-
-// Error handling middleware
-app.use((error, req, res, next) => {
-  console.error('❌ Unhandled error:', error.message);
-  res.status(500).json({
-    success: false,
-    error: 'Internal server error'
-  });
-});
-
-// 404 handler
-app.use((req, res) => {
-  res.status(404).json({
-    success: false,
-    error: 'Endpoint not found'
-  });
-});
-
-// Initialize price cache on startup
-updatePriceCache();
-
-// Schedule price updates (every 6 hours)
-cron.schedule('0 */6 * * *', () => {
-  console.log('🔄 Scheduled price update starting...');
-  updatePriceCache();
-});
-
 // Start server
 app.listen(PORT, () => {
-  console.log(`🚀 Rwanda Meal Planner API running on port ${PORT}`);
+  console.log(`🚀 Rwanda Meal Planner API v2.0 running on port ${PORT}`);
   console.log(`📊 Health check: http://localhost:${PORT}/api/health`);
-  console.log(`💰 Prices endpoint: http://localhost:${PORT}/api/prices`);
   console.log(`🎯 Generate plan: POST http://localhost:${PORT}/api/generate-plan`);
   console.log(`📧 Send email: POST http://localhost:${PORT}/api/send-plan`);
+  console.log(`🍎 Food database: GET http://localhost:${PORT}/api/foods`);
+  console.log(`🎯 Goals: GET http://localhost:${PORT}/api/goals`);
 });
-
-module.exports = app;
